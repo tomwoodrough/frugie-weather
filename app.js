@@ -1,0 +1,185 @@
+'use strict';
+const LAT=45.573,LON=0.999,TZ='Europe/Paris';
+const MODELS=['meteofrance_seamless','ecmwf_ifs025','icon_seamless','gfs_seamless'];
+// Measured at Limoges, 20 Dec 2025 - 19 Dec 2026: % of day-parts with >=0.5 mm of rain,
+// by days ahead (row) and by how many of the four models forecast it (column 0-4).
+const CHANCE={1:[2,11,47,62,90],2:[2,23,26,62,82],3:[3,18,32,49,82]};
+const WET=.5;
+// Open-Meteo rain is the total for the hour ENDING at the timestamp.
+const PARTS=[['Morning',7,12],['Afternoon',13,18],['Evening',19,23]];
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const local=(d=new Date())=>d.toLocaleString('sv-SE',{timeZone:TZ}).slice(0,16).replace(' ','T');
+const addDay=(s,n)=>{const d=new Date(s+'T12:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const ok=x=>x!==null&&x!==undefined;
+
+function part(h,idx,ahead,evening){
+  const ms=MODELS.map(m=>{
+    const g=v=>idx.map(i=>h[v+'_'+m]?.[i]).filter(ok);
+    const p=g('precipitation');
+    return p.length===idx.length?{rain:p.reduce((a,b)=>a+b,0),cloud:g('cloud_cover'),gust:g('wind_gusts_10m'),code:g('weather_code')}:null;
+  }).filter(Boolean);
+  if(ms.length<2)return null;
+  const wet=ms.filter(m=>m.rain>=WET);
+  const pct=CHANCE[Math.min(3,Math.max(1,ahead))][Math.round(4*wet.length/ms.length)];
+  const has=f=>ms.filter(m=>m.code.some(f)).length>=2;
+  const clouds=ms.flatMap(m=>m.cloud),cl=clouds.length?mean(clouds):50;
+  const sky=cl<30?(evening?'clear':'sunny'):cl<70?(evening?'some cloud':'sun and cloud'):'cloudy';
+  const gusts=ms.filter(m=>m.gust.length).map(m=>Math.max(...m.gust));
+  return{pct,sky,cl,wet:wet.map(m=>m.rain),gust:gusts.length?mean(gusts):0,
+    snow:has(c=>(c>=71&&c<=77)||c===85||c===86),thunder:has(c=>c>=95),fog:has(c=>c===45||c===48)};
+}
+const kind=p=>p.pct<=5?'d':p.pct<=25?'pd':p.pct<=60?'u':p.pct<=75?'l':'r';
+const WORD={d:'Dry',pd:'Probably dry',u:'Uncertain',l:'Rain likely',r:'Rain'};
+
+function icon(p,evening){
+  const k=kind(p),rain=k==='r'||k==='l',c='<path fill="#8fa3b0" d="M12 40a10 10 0 0 1 2-20 14 14 0 0 1 27-1 11 11 0 0 1-1 21z"/>';
+  const orb=evening?'<path fill="#8ea6d8" d="M34 8a18 18 0 1 0 12 28A16 16 0 0 1 34 8z"/>':'<circle cx="26" cy="26" r="14" fill="var(--sun)"/>';
+  const small=evening?'<circle cx="37" cy="16" r="9" fill="#8ea6d8"/>':'<circle cx="37" cy="16" r="10" fill="var(--sun)"/>';
+  const drops='<path stroke="var(--rain)" stroke-width="3.5" stroke-linecap="round" d="M17 43l-2 7M27 43l-2 7M37 43l-2 7"/>';
+  const q='<text x="26" y="37" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">?</text>';
+  const body=rain?c+drops:k==='u'?c+q:p.cl<30?orb:p.cl<70?small+c:c;
+  return`<svg viewBox="0 0 52 52" aria-hidden="true">${body}</svg>`;
+}
+function amount(w){
+  const lo=Math.min(...w),hi=Math.max(...w);
+  if(hi<1)return'under 1 mm';
+  const a=Math.max(1,Math.round(lo)),b=Math.round(hi);
+  return a===b?`about ${a} mm`:`${a} to ${b} mm`;
+}
+function partHtml(name,p,evening){
+  const k=kind(p),t=[];
+  t.push(p.pct<=5?'Under 5% chance of rain':`About ${Math.round(p.pct/5)*5}% chance of rain`);
+  if(p.wet.length&&p.pct>25)t.push(`${amount(p.wet)} if it comes`);
+  let s=t.join(', ')+'.';
+  if(k==='d'||k==='pd')s=p.sky[0].toUpperCase()+p.sky.slice(1)+'. '+s;
+  if(p.snow)s+=' Could fall as snow.';
+  if(p.thunder)s+=' Thunder possible.';
+  if(p.fog)s+=' Fog possible.';
+  if(p.gust>=50)s+=` Gusts near ${Math.round(p.gust/5)*5} km/h.`;
+  return`<div class="part ${k==='u'?'u':k==='r'||k==='l'?'r':''}">${icon(p,evening)}<h3>${name}</h3><strong>${WORD[k]}</strong><p>${s}</p></div>`;
+}
+function summary(ps){
+  const ks=ps.map(x=>kind(x.p)),names=f=>ps.filter((_,i)=>f(ks[i])).map(x=>x.name.toLowerCase());
+  const join=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
+  const wet=names(k=>k==='r'||k==='l'),un=names(k=>k==='u');
+  if(!wet.length&&!un.length)return ks.every(k=>k==='d')?'Dry, and the models agree.':'Should stay dry.';
+  const a=[];
+  if(wet.length)a.push(wet.length===ps.length&&ps.length>1?'Expect rain on and off.':`Expect rain in the ${join(wet)}.`);
+  if(un.length)a.push(`The models disagree about the ${join(un)}, so check again nearer the time.`);
+  return a.join(' ');
+}
+function temps(h,from,to,fn){
+  const idx=h.time.flatMap((t,i)=>t>=from&&t<=to?[i]:[]);
+  const v=MODELS.map(m=>idx.map(i=>h['temperature_2m_'+m]?.[i]).filter(ok)).filter(a=>a.length&&a.length===idx.length).map(a=>fn(...a));
+  return v.length?{v:Math.round(mean(v)),lo:Math.round(Math.min(...v)),hi:Math.round(Math.max(...v))}:null;
+}
+const deg=t=>`<b>${t.v}°</b>${t.hi-t.lo>=4?` (${t.lo}° to ${t.hi}°)`:''}`;
+
+function render(data,now=local()){
+  const h=data.f.hourly,today=now.slice(0,10);let html='',first=null;
+  for(let ahead=0;ahead<4;ahead++){
+    const d=addDay(today,ahead),ps=[];
+    for(const[name,a,b]of PARTS){
+      const idx=h.time.flatMap((t,i)=>t>now&&t>=`${d}T${pad(a)}:00`&&t<=`${d}T${pad(b)}:00`?[i]:[]);
+      if(!idx.length)continue;
+      const p=part(h,idx,ahead,name==='Evening');
+      if(p)ps.push({name,p});
+    }
+    if(!ps.length)continue;
+    first??=ps[0].p;
+    const title=ahead===0?'Today':ahead===1?'Tomorrow':new Date(d+'T12:00Z').toLocaleDateString('en-GB',{weekday:'long',timeZone:'UTC'});
+    const date=new Date(d+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'long',timeZone:'UTC'});
+    const hi=ahead===0&&now.slice(11)>='17:00'?null:temps(h,`${d}T07:00`,`${d}T19:00`,Math.max);
+    const lo=temps(h,`${d}T19:00`,`${addDay(d,1)}T09:00`,Math.min);
+    const line=[hi&&`High ${deg(hi)}`,lo&&`overnight low ${deg(lo)}`].filter(Boolean).join(', ');
+    html+=`<article><h2>${title}, ${date}</h2><p class="temps">${line[0].toUpperCase()+line.slice(1)}${lo&&(lo.v<=2||lo.lo<=0)?'. Frost possible':''}</p><p class="sum">${summary(ps)}</p><div class="parts">${ps.map(x=>partHtml(x.name,x.p,x.name==='Evening')).join('')}</div></article>`;
+  }
+  $('days').innerHTML=html||'<p>There isn’t enough forecast data to show right now. Check your connection, then try again later.</p>';
+
+  const age=(Date.now()-data.at)/36e5,n=data.n,q=n?.minutely_15;
+  $('now').className='';
+  $('now').textContent=age<1&&ok(n?.current?.temperature_2m)?Math.round(n.current.temperature_2m)+'° now':'Forecast';
+  let soon='',raining=false;
+  if(q&&age<1){
+    const s=q.time.map((t,i)=>[t,q.precipitation[i]]).filter(x=>x[0]>now&&ok(x[1])).slice(0,12);
+    if(s.length){
+      const w=s.findIndex(x=>x[1]>=.1);raining=w===0;
+      const dry=raining?s.findIndex(x=>x[1]<.1):-1;
+      soon=w<0?'No rain expected in the next three hours.':!raining?`Rain possible from about ${s[w][0].slice(11)}.`:dry<0?'Rain around for the next three hours.':`Rain around now, easing from about ${s[dry][0].slice(11)}.`;
+    }
+  }
+  $('soon').textContent=soon;
+  const day=data.f.daily,i=day.time.indexOf(today),sr=day['sunrise_'+MODELS[0]]?.[i],ss=day['sunset_'+MODELS[0]]?.[i];
+  const night=sr&&ss&&(now<sr||now>ss);
+  $('hero').className=(night?'night':raining?'rain':first&&first.cl<50?'clear':'cloud')+(raining?' wet':'');
+  const at=new Date(data.at).toLocaleString('en-GB',{timeZone:TZ,weekday:'long',hour:'2-digit',minute:'2-digit'});
+  $('stamp').textContent=age>3?`Old forecast from ${at}. Check your connection.`:`Updated ${at}`;
+}
+
+const KEY='frugie-weather-1';
+let last=null,busy=false;
+async function get(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(t)}}
+async function load(){
+  if(busy)return;busy=true;
+  const base=`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&timezone=${encodeURIComponent(TZ)}`;
+  try{
+    const[f,n]=await Promise.all([
+      get(`${base}&models=${MODELS}&hourly=temperature_2m,precipitation,cloud_cover,wind_gusts_10m,weather_code&daily=sunrise,sunset&forecast_days=5`),
+      get(`${base}&models=meteofrance_arome_france_hd&current=temperature_2m&minutely_15=precipitation&forecast_minutely_15=16`).catch(()=>null)]);
+    last={at:Date.now(),f,n};
+    try{localStorage.setItem(KEY,JSON.stringify(last))}catch{}
+    render(last);
+  }catch(e){
+    if(last)render(last);
+    else{$('now').className='msg';$('now').textContent='Couldn’t get the forecast. Check your internet connection, then reopen this page.'}
+  }finally{busy=false}
+}
+
+// Radar: OpenStreetMap at zoom 8 under RainViewer tiles at zoom 7 drawn double size.
+let frames=[],timer=null,radarAt=0;
+function tiles(z,size,src,cls){
+  const m=$('map'),n=2**z,r=LAT*Math.PI/180;
+  const x=(LON+180)/360*n*size,y=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n*size;
+  const l=x-m.clientWidth/2,t=y-m.clientHeight/2;
+  for(let i=Math.floor(l/size);i*size<l+m.clientWidth;i++)for(let j=Math.floor(t/size);j*size<t+m.clientHeight;j++){
+    const im=new Image();im.alt='';im.className=cls;im.width=im.height=size;im.style.left=i*size-l+'px';im.style.top=j*size-t+'px';im.src=src(i,j);m.append(im);
+  }
+}
+function draw(){
+  $('map').replaceChildren();
+  tiles(8,256,(x,y)=>`https://tile.openstreetmap.org/8/${x}/${y}.png`,'base');
+  frames.forEach((f,k)=>tiles(7,512,(x,y)=>`${f.host}${f.path}/512/7/${x}/${y}/2/1_1.png`,'rad f'+k));
+  const p=document.createElement('span');p.className='pin';$('map').append(p);show();
+}
+function show(){
+  const k=+$('frame').value;
+  document.querySelectorAll('.rad').forEach(e=>e.classList.toggle('on',e.classList.contains('f'+k)));
+  $('when').textContent=frames[k]?local(new Date(frames[k].time*1000)).slice(11):'';
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+async function radar(){
+  try{
+    const d=await get('https://api.rainviewer.com/public/weather-maps.json');
+    frames=d.radar.past.slice(-7).map(f=>({...f,host:d.host}));radarAt=Date.now();
+    stop();$('frame').max=frames.length-1;$('frame').value=frames.length-1;draw();
+  }catch{if(!frames.length){draw();$('when').textContent='No radar'}}
+}
+$('frame').oninput=()=>{stop();show()};
+$('play').onclick=()=>{
+  if(timer)return stop();
+  if(!frames.length)return;
+  $('play').textContent='Pause';
+  timer=setInterval(()=>{$('frame').value=(+$('frame').value+1)%frames.length;show()},700);
+};
+let width=innerWidth;
+addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;draw()}});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)return stop();
+  if(!last||Date.now()-last.at>6e5)load();else render(last);
+  if(Date.now()-radarAt>6e5)radar();
+});
+try{last=JSON.parse(localStorage.getItem(KEY));if(last)render(last)}catch{last=null}
+load();radar();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

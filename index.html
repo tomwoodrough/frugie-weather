@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Frugie weather</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="A plain-English forecast for Saint-Pierre-de-Frugie that says how sure it is.">
+<meta name="theme-color" content="#24506f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Weather">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-512.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="hero" class="cloud">
+  <svg class="scene" viewBox="0 0 800 420" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+    <circle class="orb" cx="725" cy="92" r="42"/>
+    <g class="clouds" transform="translate(0 72)"><path d="M500 175c0-26 22-42 45-38 12-30 62-32 76 0 30-8 52 12 50 38z"/><path d="M60 215c0-20 17-32 35-29 10-23 48-25 59 0 23-6 40 9 39 29z"/></g>
+    <path class="drops" transform="translate(0 72)" d="M530 190l-12 34M570 190l-12 34M610 190l-12 34M650 190l-12 34M90 230l-10 28M125 230l-10 28M160 230l-10 28"/>
+    <path class="h1" d="M0 320C130 260 240 270 360 300S620 250 800 290V420H0z"/>
+    <path class="h2" d="M0 360C160 310 300 350 430 345S680 305 800 345V420H0z"/>
+    <g class="h3"><path d="M0 395C200 365 420 395 800 372V420H0z"/><path d="M590 352v-44l14-26 14 26v14h42v32z"/><circle cx="110" cy="362" r="19"/><circle cx="140" cy="368" r="14"/><circle cx="725" cy="358" r="17"/></g>
+  </svg>
+  <div class="wrap">
+    <h1>Saint-Pierre-de-Frugie</h1>
+    <p id="now">Loading the forecast…</p>
+    <p id="soon"></p>
+    <p id="stamp" role="status"></p>
+  </div>
+</header>
+<main class="wrap">
+  <section id="days" aria-label="Forecast by day"></section>
+
+  <section>
+    <h2>Rain radar</h2>
+    <p>Where rain has actually been falling. For the next hour or two, trust this over any forecast.</p>
+    <div id="map" role="img" aria-label="Rain radar map centred on Saint-Pierre-de-Frugie"></div>
+    <div class="ctl">
+      <button id="play" type="button">Play</button>
+      <input id="frame" type="range" min="0" max="0" value="0" aria-label="Radar time">
+      <output id="when" for="frame"></output>
+    </div>
+    <p class="fine">Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Radar by <a href="https://www.rainviewer.com/">RainViewer</a>.</p>
+  </section>
+
+  <section>
+    <h2>How this works</h2>
+    <p>Four separate weather models are compared: French, European, German and American. When they agree, you can rely on the forecast. When they don’t, this page says so.</p>
+    <p>The chance of rain comes from checking a year of those models’ forecasts against measurements at Limoges airport, about 35 km away. “Rain” means at least half a millimetre during that part of the day.</p>
+    <p class="fine">Forecast data by <a href="https://open-meteo.com/">Open-Meteo</a>. For official storm and flood warnings, see <a href="https://vigilance.meteofrance.fr/">Météo-France Vigilance</a>.</p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
