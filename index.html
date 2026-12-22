@@ -36,7 +36,7 @@
 
   <section>
     <h2>Rain radar</h2>
-    <p>Where rain has actually been falling. For the next hour or two, trust this over any forecast.</p>
+    <p>Where rain has just been falling. The line at the top of the page tracks this rain and works out whether it’s heading for you.</p>
     <div id="map" role="img" aria-label="Rain radar map centred on Saint-Pierre-de-Frugie"></div>
     <div class="ctl">
       <button id="play" type="button">Play</button>
@@ -48,11 +48,13 @@
 
   <section>
     <h2>How this works</h2>
-    <p>Four separate weather models are compared: French, European, German and American. When they agree, you can rely on the forecast. When they don’t, this page says so.</p>
-    <p>The chance of rain comes from checking a year of those models’ forecasts against measurements at Limoges airport, about 35 km away. “Rain” means at least half a millimetre during that part of the day.</p>
+    <p>Rain is judged by blending eight weather models from across Europe and North America. When they agree, you can rely on the forecast. When they don’t, this page says so.</p>
+    <p>The blend was tuned on two years of those models’ forecasts, checked against rain measured at Limoges airport, about 35 km away. “Rain” means at least half a millimetre during that part of the day.</p>
+    <p>The “rain likely in about 40 minutes” line comes from the radar. Tested on rainy days in 2025, about four in five of its next-hour rain warnings were right, but showers that form overhead can still catch it out.</p>
     <p class="fine">Forecast data by <a href="https://open-meteo.com/">Open-Meteo</a>. For official storm and flood warnings, see <a href="https://vigilance.meteofrance.fr/">Météo-France Vigilance</a>.</p>
   </section>
 </main>
+<script src="nowcast.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
