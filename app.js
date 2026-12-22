@@ -191,41 +191,60 @@ async function load(){
 }
 
 // Radar: OpenStreetMap at zoom 8 under RainViewer tiles at zoom 7 drawn double size.
-let frames=[],timer=null,radarAt=0;
-function tiles(z,size,src,cls){
-  const m=$('map'),n=2**z,r=LAT*Math.PI/180;
-  const x=(LON+180)/360*n*size,y=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n*size;
-  const l=x-m.clientWidth/2,t=y-m.clientHeight/2;
-  for(let i=Math.floor(l/size);i*size<l+m.clientWidth;i++)for(let j=Math.floor(t/size);j*size<t+m.clientHeight;j++){
-    const im=new Image();im.alt='';im.className=cls;im.width=im.height=size;im.style.left=i*size-l+'px';im.style.top=j*size-t+'px';im.src=src(i,j);m.append(im);
+// Predicted frames are the newest radar image slid along the path the rain has been taking.
+// One hour only: checked against archived radar, longer pictures were little better than a still one.
+const STEP=10,AHEAD=60;
+let frames=[],future=0,timer=null,radarAt=0;
+const kmPerPx=40075.017/(256*256)*Math.cos(LAT*Math.PI/180);
+const slide=min=>[ahead2h.v.x,ahead2h.v.y].map(v=>v*NOW.KM*min/kmPerPx);
+// (sx,sy): how far this layer will later be slid, so that tiles upwind are loaded too.
+function tiles(box,z,size,src,sx=0,sy=0){
+  const m=$('map'),n=2**z,r=LAT*Math.PI/180,w=m.clientWidth,h=m.clientHeight;
+  const l=(LON+180)/360*n*size-w/2,t=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n*size-h/2;
+  const x0=l-Math.max(0,sx),x1=l+w-Math.min(0,sx),y0=t-Math.max(0,sy),y1=t+h-Math.min(0,sy);
+  for(let i=Math.floor(x0/size);i*size<x1;i++)for(let j=Math.floor(y0/size);j*size<y1;j++){
+    const im=new Image();im.alt='';im.width=im.height=size;im.style.left=i*size-l+'px';im.style.top=j*size-t+'px';im.src=src(i,j);box.append(im);
   }
 }
+const layer=cls=>{const d=document.createElement('div');d.className=cls;$('map').append(d);return d};
+const radarSrc=f=>(x,y)=>`${f.host}${f.path}/512/7/${x}/${y}/2/1_1.png`;
 function draw(){
   $('map').replaceChildren();
-  tiles(8,256,(x,y)=>`https://tile.openstreetmap.org/8/${x}/${y}.png`,'base');
-  frames.forEach((f,k)=>tiles(7,512,(x,y)=>`${f.host}${f.path}/512/7/${x}/${y}/2/1_1.png`,'rad f'+k));
-  const p=document.createElement('span');p.className='pin';$('map').append(p);show();
+  tiles(layer('base'),8,256,(x,y)=>`https://tile.openstreetmap.org/8/${x}/${y}.png`);
+  frames.forEach((f,k)=>tiles(layer('rad f'+k),7,512,radarSrc(f)));
+  const newest=frames.at(-1),track=newest&&ahead2h&&ahead2h.time===newest.time?ahead2h.v.match:0;
+  future=track?AHEAD/STEP:0;
+  if(future)tiles(layer('rad next'),7,512,radarSrc(newest),...slide(AHEAD));
+  $('frame').max=Math.max(0,frames.length-1+future);
+  $('path').textContent=!newest||!ahead2h?'':!track?'There’s no rain close enough to track at the moment.'
+    :track<.5?'The rain nearby is thin or patchy, so its predicted path is a rough guess.':'';
+  layer('pin');layer('tag');show();
 }
 function show(){
-  const k=+$('frame').value;
-  document.querySelectorAll('.rad').forEach(e=>e.classList.toggle('on',e.classList.contains('f'+k)));
-  $('when').textContent=frames[k]?local(new Date(frames[k].time*1000)).slice(11):'';
+  const k=+$('frame').value,n=frames.length,min=(k-n+1)*STEP,pred=min>0&&n>0;
+  document.querySelectorAll('.rad').forEach(e=>e.classList.toggle('on',pred?e.classList.contains('next'):e.classList.contains('f'+k)));
+  const next=document.querySelector('.next');
+  if(next){const[x,y]=slide(pred?min:0);next.style.transform=`translate(${x}px,${y}px)`;next.style.opacity=pred?.75-.35*min/AHEAD:''}
+  const t=n?local(new Date((pred?frames[n-1].time+min*60:frames[k].time)*1000)).slice(11):'';
+  $('when').textContent=t;$('map').classList.toggle('pred',pred);
+  const tag=document.querySelector('.tag');if(tag)tag.textContent=!n?'No radar':pred?`${t} predicted`:`${t} radar`;
+  $('frame').setAttribute('aria-valuetext',tag?.textContent??'');
 }
 function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
 async function radar(){
   try{
     const d=await get('https://api.rainviewer.com/public/weather-maps.json');
     frames=d.radar.past.slice(-7).map(f=>({...f,host:d.host}));radarAt=Date.now();
-    stop();$('frame').max=frames.length-1;$('frame').value=frames.length-1;draw();
-    NOW.forecast(LAT,LON,d.host,d.radar.past).then(f=>{ahead2h=f;if(last)render(last)}).catch(()=>{});
-  }catch{if(!frames.length){draw();$('when').textContent='No radar'}}
+    stop();draw();$('frame').value=frames.length-1;show();
+    NOW.forecast(LAT,LON,d.host,d.radar.past).then(f=>{ahead2h=f;draw();if(last)render(last)}).catch(()=>{});
+  }catch{if(!frames.length)draw()}
 }
 $('frame').oninput=()=>{stop();show()};
 $('play').onclick=()=>{
   if(timer)return stop();
   if(!frames.length)return;
   $('play').textContent='Pause';
-  timer=setInterval(()=>{$('frame').value=(+$('frame').value+1)%frames.length;show()},700);
+  timer=setInterval(()=>{$('frame').value=(+$('frame').value+1)%(frames.length+future);show()},600);
 };
 let width=innerWidth;
 addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;draw()}});

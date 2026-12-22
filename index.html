@@ -36,13 +36,15 @@
 
   <section>
     <h2>Rain radar</h2>
-    <p>Where rain has just been falling. The line at the top of the page tracks this rain and works out whether it’s heading for you.</p>
+    <p>Where rain has just been falling. Press Play to see the last hour, then where the rain is likely to go in the next hour. The label turns yellow for predictions.</p>
     <div id="map" role="img" aria-label="Rain radar map centred on Saint-Pierre-de-Frugie"></div>
     <div class="ctl">
       <button id="play" type="button">Play</button>
       <input id="frame" type="range" min="0" max="0" value="0" aria-label="Radar time">
       <output id="when" for="frame"></output>
     </div>
+    <p id="path"></p>
+    <p class="fine">Predictions slide the latest rain along its recent path and fade as they get less certain. They can’t show new showers forming or old ones dying out.</p>
     <p class="fine">Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Radar by <a href="https://www.rainviewer.com/">RainViewer</a>.</p>
   </section>
 
