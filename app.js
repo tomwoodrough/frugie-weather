@@ -255,4 +255,10 @@ document.addEventListener('visibilitychange',()=>{
 });
 try{last=JSON.parse(localStorage.getItem(KEY));if(last)render(last)}catch{last=null}
 load();radar();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Phones keep a home-screen app open for days, so look for a new version whenever it comes
+// back into view, and reload once when one has been installed.
+if('serviceWorker'in navigator){
+  const sw=navigator.serviceWorker;let had=!!sw.controller;
+  sw.addEventListener('controllerchange',()=>{if(had)location.reload();had=true});
+  sw.register('sw.js').then(r=>document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})).catch(()=>{});
+}
