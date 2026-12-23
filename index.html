@@ -36,25 +36,25 @@
   <section id="days" aria-label="Forecast by day"></section>
 
   <section>
-    <h2>Rain radar</h2>
+    <h2>Rain map</h2>
     <div id="radar">
-      <div class="modes" role="group" aria-label="What the map shows"><button id="to-radar" type="button" aria-pressed="true">Radar now</button><button id="to-days" type="button" aria-pressed="false">Next 3 days</button></div>
       <div class="frame">
-      <div id="map" role="region" aria-label="Rain radar map around Saint-Pierre-de-Frugie"><p class="wait">Loading the map…</p></div>
+      <div id="map" role="region" aria-label="Rain map around Saint-Pierre-de-Frugie"><p class="wait">Loading the map…</p></div>
       <div id="tag" aria-live="off"></div>
       </div>
       <div id="sure"><div class="track"><i id="meter"></i></div><span id="suretext"></span></div>
       <div class="mapbtns"><button id="full" type="button">Full screen</button><button id="home" type="button">Back to village</button></div>
       <div class="ctl">
         <button id="play" type="button">Play</button>
-        <div class="slide"><input id="frame" type="range" min="0" max="0" value="0" aria-label="Radar time"><div id="ends"></div></div>
+        <div class="slide"><input id="frame" type="range" min="0" max="0" value="0" aria-label="Time on the rain map"><div id="ends"></div></div>
       </div>
       <ul class="key" aria-label="Rain colours"><li style="--c:#cec087">Drizzle</li><li style="--c:#36bae5">Light</li><li style="--c:#005b8e">Moderate</li><li style="--c:#ffaa00">Heavy</li><li style="--c:#c10000">Very heavy</li></ul>
     </div>
     <p id="path"></p>
     <p class="fine"><span class="touch">Pinch with two fingers to zoom and move the map, or tap Full screen to drag it with one. </span>The map refreshes itself while this page is open. A yellow label means it’s a prediction.</p>
-    <p class="fine"><b>Radar now</b> shows the last two hours, then slides the rain along its path for one more hour. It can’t show new showers forming or old ones dying out.</p>
-    <p class="fine"><b>Next 3 days</b> blends eight weather models, hour by hour. Fainter rain is less certain. It shows the general picture, not individual showers, so a shower can easily arrive an hour early or late.</p>
+    <p class="fine">The slider starts with the last two hours of measured radar. The next hour slides that rain along its path. After that, eight weather models take over, hour by hour, for three days.</p>
+    <p class="fine">Predictions are only drawn inside the circle, but rain coming from outside it is counted. The weather models cover far more than the circle, and the radar tracks rain from beyond it too.</p>
+    <p class="fine">The three-day part shows the general picture, not individual showers, so a shower can easily arrive an hour early or late. Fainter rain is less certain.</p>
   </section>
 
   <section>

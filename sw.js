@@ -1,7 +1,7 @@
 // Keeps the page itself available offline. Newest version first, saved copy as fallback.
 // Raise the number in C with every release: that is what tells open copies to update.
 // 'no-cache' and 'reload' skip the browser's own 10-minute copy, which would mix versions.
-const C='frugie-6',F=['./','index.html','style.css','app.js','nowcast.js','rainmap.js','manifest.webmanifest','icon-180.png','icon-512.png'];
+const C='frugie-7',F=['./','index.html','style.css','app.js','nowcast.js','rainmap.js','manifest.webmanifest','icon-180.png','icon-512.png'];
 const LIB=['leaflet.js','leaflet.css'].map(f=>'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/'+f);
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('frugie-')&&x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));

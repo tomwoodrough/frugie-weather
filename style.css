@@ -33,8 +33,6 @@ article{border-top:2px solid var(--line);padding:22px 0 26px}
 .fine{font-size:15px;color:var(--soft)}a{color:var(--rain)}
 #sun{font-size:18px;margin:0 0 6px}
 #radar .frame{position:relative}
-.modes{display:flex;gap:4px;padding:4px;margin:10px 0;border-radius:12px;background:var(--block)}
-.modes button{flex:1;background:none;color:var(--ink)}.modes button[aria-pressed=true]{background:var(--rain);color:var(--bg)}
 #sure{margin-top:10px;font-size:17px;line-height:1.35;min-height:62px}
 #sure .track{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-bottom:5px}#meter{display:block;height:100%;background:var(--c)}
 #sure.high{--c:light-dark(#2c7a4b,#6fcf97)}#sure.medium{--c:var(--sun)}#sure.low{--c:light-dark(#b3261e,#ff8a7a)}
@@ -54,7 +52,7 @@ article{border-top:2px solid var(--line);padding:22px 0 26px}
 .key li::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;border-radius:3px;background:var(--c);vertical-align:-2px}
 .touch{display:none}@media(pointer:coarse){.touch{display:inline}}
 #radar.full{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--bg);padding:0 max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-#radar.full .modes{margin-top:calc(8px + env(safe-area-inset-top))}#radar.full .frame{flex:1;margin:0 -12px}#radar.full #map{height:100%;border-radius:0}
+#radar.full .frame{flex:1;margin:0 -12px}#radar.full #tag{top:calc(10px + env(safe-area-inset-top))}#radar.full #map{height:100%;border-radius:0}#radar.full .leaflet-top{top:env(safe-area-inset-top)}
 body.locked{overflow:hidden}
 button{font:inherit;min-height:46px;min-width:88px;border:0;border-radius:10px;background:var(--rain);color:var(--bg);font-weight:600}
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
