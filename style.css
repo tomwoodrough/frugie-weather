@@ -21,6 +21,7 @@ section{margin:32px 0}
 article{border-top:2px solid var(--line);padding:22px 0 26px}
 #days article:first-child{border:0;padding-top:0}
 .temps{margin:0 0 4px;font-size:20px}.temps b{font-size:24px}
+.sunline{margin:0 0 4px;color:var(--soft)}
 .sum{margin:0 0 12px;font-size:20px}
 .parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .part{background:var(--block);border-radius:12px;padding:14px;display:grid;grid-template-columns:56px 1fr;column-gap:12px;align-items:center}
@@ -30,15 +31,32 @@ article{border-top:2px solid var(--line);padding:22px 0 26px}
 .part p{grid-column:1/-1;margin:8px 0 0;font-size:17px;line-height:1.4}
 .r strong{color:var(--rain)}.u strong{color:var(--maybe)}
 .fine{font-size:15px;color:var(--soft)}a{color:var(--rain)}
-#map{position:relative;height:340px;overflow:hidden;border-radius:12px;background:var(--block)}
-#map img{position:absolute;max-width:none}#map .base,#map .rad{position:absolute;inset:0}#map .rad{opacity:0}#map .rad.on{opacity:.75}
-#map .next{transition:transform .6s linear}
-#map .tag{position:absolute;left:10px;top:10px;padding:4px 10px;border-radius:8px;background:#14232d;color:#fff;font-weight:600}#map.pred .tag{background:#ffc94d;color:#14232d}
-#map .pin{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px;border-radius:50%;background:#d3123c;border:3px solid #fff;box-shadow:0 0 0 1px #0008}
-.ctl{display:flex;gap:14px;align-items:center;margin-top:10px}
-.ctl input{flex:1;height:44px;accent-color:var(--rain)}
-.ctl output{min-width:3.4em;font-variant-numeric:tabular-nums}
+#sun{font-size:18px;margin:0 0 6px}
+#radar .frame{position:relative}
+.modes{display:flex;gap:4px;padding:4px;margin:10px 0;border-radius:12px;background:var(--block)}
+.modes button{flex:1;background:none;color:var(--ink)}.modes button[aria-pressed=true]{background:var(--rain);color:var(--bg)}
+#sure{margin-top:10px;font-size:17px;line-height:1.35;min-height:62px}
+#sure .track{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-bottom:5px}#meter{display:block;height:100%;background:var(--c)}
+#sure.high{--c:light-dark(#2c7a4b,#6fcf97)}#sure.medium{--c:var(--sun)}#sure.low{--c:light-dark(#b3261e,#ff8a7a)}
+#map{height:min(68vh,460px);border-radius:12px;background:var(--block);z-index:0;font:inherit}
+#map .wait{padding:70px 20px;text-align:center}
+#map .leaflet-control-zoom a{width:48px;height:48px;line-height:46px;font-size:28px;color:#14232d}
+#map .leaflet-control-attribution{font-size:12px}
+.leaflet-next-pane.glide{transition:transform .6s linear}
+.pin{width:18px;height:18px;border-radius:50%;background:#d3123c;border:3px solid #fff;box-shadow:0 0 0 1px #0008}
+#tag{position:absolute;left:10px;top:10px;padding:5px 12px;border-radius:8px;background:#14232d;color:#fff;font-weight:600;pointer-events:none}#tag:empty{display:none}
+#radar.pred #tag{background:#ffc94d;color:#14232d}
+.mapbtns{display:flex;gap:10px;margin-top:10px}.mapbtns button{flex:1;background:var(--block);color:var(--ink)}
+.ctl{display:flex;gap:14px;align-items:start;margin-top:10px}
+.slide{flex:1}.slide input{display:block;width:100%;height:46px;margin:0;accent-color:var(--rain)}
+#ends{position:relative;height:22px;font-size:15px;color:var(--soft);font-variant-numeric:tabular-nums}#ends span{position:absolute;white-space:nowrap}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;list-style:none;margin:10px 0 0;padding:0;font-size:15px}
+.key li::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;border-radius:3px;background:var(--c);vertical-align:-2px}
+.touch{display:none}@media(pointer:coarse){.touch{display:inline}}
+#radar.full{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--bg);padding:0 max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+#radar.full .modes{margin-top:calc(8px + env(safe-area-inset-top))}#radar.full .frame{flex:1;margin:0 -12px}#radar.full #map{height:100%;border-radius:0}
+body.locked{overflow:hidden}
 button{font:inherit;min-height:46px;min-width:88px;border:0;border-radius:10px;background:var(--rain);color:var(--bg);font-weight:600}
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
-@media(prefers-reduced-motion:reduce){#map .next{transition:none}}
+@media(prefers-reduced-motion:reduce){.leaflet-next-pane.glide{transition:none}}
 @media(max-width:640px){.parts{grid-template-columns:1fr}}

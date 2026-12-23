@@ -103,10 +103,21 @@ const deg=t=>`<b>${t.v}°</b>${t.hi-t.lo>=4?` (${t.lo}° to ${t.hi}°)`:''}`;
 
 // One sentence from the radar, or null if it is missing or too old to trust.
 let ahead2h=null;
+// Beyond an hour the radar is blended with the eight models, which cut the error by about 10%
+// on archived radar. x: the radar part of the formula, from nowcast.js.
+const LATE=[-4.5349,.8245,.5886,1.0217,2.0715,.1807,-.3691,-.3456,-.2818,.6133,.9684,1.2223,1.514,-1.1304,.9283];
+function blend([m,p,x],time){
+  const h=last?.f.hourly,i=m<75||!h||!x?-1:h.time.indexOf(local(new Date(Math.ceil((time+m*60)/3600)*36e5)));
+  if(i<1)return[m,p];
+  const at=k=>RAIN.map(q=>h['precipitation_'+q]?.[k]).filter(ok),[a,b,c]=[at(i-1),at(i),at(i+1)];
+  if(Math.min(a.length,b.length,c.length)<5)return[m,p];
+  const g=v=>mean(v.map(Math.log1p)),z=[...x,g(b),share(b,v=>v>=.1),share(b,v=>v>=.5),g(a),g(c)];
+  return[m,1/(1+Math.exp(-z.reduce((s,v,k)=>s+v*LATE[k],0)))];
+}
 function radarLine(fc,ms=Date.now()){
   const age=fc?(ms/1000-fc.time)/60:99;
   if(age>25||!fc.steps.length)return null;
-  const s=fc.steps.filter(x=>x[0]>age),clock=m=>local(new Date(Math.round((fc.time+m*60)/300)*3e5)).slice(11); // to 5 minutes
+  const s=fc.steps.filter(x=>x[0]>age).map(x=>blend(x,fc.time)),clock=m=>local(new Date(Math.round((fc.time+m*60)/300)*3e5)).slice(11); // to 5 minutes
   if(!s.length)return null;
   if(fc.wet){
     const end=s.find(x=>x[1]<.5);
@@ -119,6 +130,13 @@ function radarLine(fc,ms=Date.now()){
   }
   if(s.some(x=>x[0]<=60&&x[1]>=.2))return{text:'Rain nearby. It could reach you in the next hour.'};
   return{clear:true,text:'No rain heading your way in the next hour.'};
+}
+
+// Sunrise and sunset on date d, from whichever model has them.
+function sunTimes(day,d){
+  const i=day.time.indexOf(d),g=v=>MODELS.map(m=>day[`${v}_${m}`]?.[i]).find(ok);
+  const up=g('sunrise'),down=g('sunset');
+  return up&&down?{up,down}:null;
 }
 
 function render(data,now=local()){
@@ -141,8 +159,9 @@ function render(data,now=local()){
     const date=new Date(d+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'long',timeZone:'UTC'});
     const hi=ahead===0&&now.slice(11)>='17:00'?null:temps(h,`${d}T07:00`,`${d}T19:00`,Math.max);
     const lo=temps(h,`${d}T19:00`,`${addDay(d,1)}T09:00`,Math.min);
+    const sun=ahead?sunTimes(data.f.daily,d):null; // today's is at the top of the page
     const line=[hi&&`High ${deg(hi)}`,lo&&`overnight low ${deg(lo)}`].filter(Boolean).join(', ');
-    html+=`<article><h2>${title}, ${date}</h2><p class="temps">${line[0].toUpperCase()+line.slice(1)}${lo&&(lo.v<=2||lo.lo<=0)?'. Frost possible':''}</p><p class="sum">${summary(ps)}</p><div class="parts">${ps.map(x=>partHtml(x.name,x.p,x.name==='Evening')).join('')}</div></article>`;
+    html+=`<article><h2>${title}, ${date}</h2><p class="temps">${line[0].toUpperCase()+line.slice(1)}${lo&&(lo.v<=2||lo.lo<=0)?'. Frost possible':''}</p>${sun?`<p class="sunline">Sunrise ${sun.up.slice(11)}, sunset ${sun.down.slice(11)}</p>`:''}<p class="sum">${summary(ps)}</p><div class="parts">${ps.map(x=>partHtml(x.name,x.p,x.name==='Evening')).join('')}</div></article>`;
   }
   $('days').innerHTML=html||'<p>There isn’t enough forecast data to show right now. Check your connection, then try again later.</p>';
 
@@ -161,14 +180,14 @@ function render(data,now=local()){
   const rl=radarLine(ahead2h);
   if(rl){soon=rl.text+(rl.clear&&later?' '+later:'');raining=!!rl.raining}
   $('soon').textContent=soon;
-  const day=data.f.daily,i=day.time.indexOf(today),sr=day['sunrise_'+MODELS[0]]?.[i],ss=day['sunset_'+MODELS[0]]?.[i];
-  const night=sr&&ss&&(now<sr||now>ss);
+  const sun=sunTimes(data.f.daily,today),night=sun&&(now<sun.up||now>sun.down);
+  $('sun').textContent=sun?`Sunrise ${sun.up.slice(11)}, sunset ${sun.down.slice(11)}`:'';
   $('hero').className=(night?'night':raining?'rain':first&&first.cl<50?'clear':'cloud')+(raining?' wet':'');
   const at=new Date(data.at).toLocaleString('en-GB',{timeZone:TZ,weekday:'long',hour:'2-digit',minute:'2-digit'});
   $('stamp').textContent=age>3?`Old forecast from ${at}. Check your connection.`:`Updated ${at}`;
 }
 
-const KEY='frugie-weather-2';
+const KEY='frugie-weather-2',DAYKEY='frugie-map-2';
 let last=null,busy=false;
 async function get(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(t)}}
 async function load(){
@@ -190,70 +209,228 @@ async function load(){
   }finally{busy=false}
 }
 
-// Radar: OpenStreetMap at zoom 8 under RainViewer tiles at zoom 7 drawn double size.
+// Radar map: Leaflet, OpenStreetMap underneath, RainViewer rain on top.
 // Predicted frames are the newest radar image slid along the path the rain has been taking.
-// One hour only: checked against archived radar, longer pictures were little better than a still one.
-const STEP=10,AHEAD=60;
-let frames=[],future=0,timer=null,radarAt=0;
-const kmPerPx=40075.017/(256*256)*Math.cos(LAT*Math.PI/180);
-const slide=min=>[ahead2h.v.x,ahead2h.v.y].map(v=>v*NOW.KM*min/kmPerPx);
-// (sx,sy): how far this layer will later be slid, so that tiles upwind are loaded too.
-function tiles(box,z,size,src,sx=0,sy=0){
-  const m=$('map'),n=2**z,r=LAT*Math.PI/180,w=m.clientWidth,h=m.clientHeight;
-  const l=(LON+180)/360*n*size-w/2,t=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n*size-h/2;
-  const x0=l-Math.max(0,sx),x1=l+w-Math.min(0,sx),y0=t-Math.max(0,sy),y1=t+h-Math.min(0,sy);
-  for(let i=Math.floor(x0/size);i*size<x1;i++)for(let j=Math.floor(y0/size);j*size<y1;j++){
-    const im=new Image();im.alt='';im.width=im.height=size;im.style.left=i*size-l+'px';im.style.top=j*size-t+'px';im.src=src(i,j);box.append(im);
-  }
+// One hour and 150 km only: that is where it clearly beat a still picture on archived radar.
+const STEP=10,AHEAD=60,REACH=150;
+const LEAFLET='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet';
+let mode='radar',days=null,cloud=null,kept={radar:null,days:0},frames=[],future=0,timer=null,radarAt=0,map=null,next=null,veil=null,waited=0;
+const drawn=new Map(); // radar layers on the map, by frame path
+const coarsePointer=matchMedia('(pointer:coarse)').matches;
+const kmPerPx=z=>40075.017/(256*2**z)*Math.cos(LAT*Math.PI/180);
+const slide=(min,z)=>[ahead2h.v.x,ahead2h.v.y].map(v=>v*NOW.KM*min/kmPerPx(z));
+const newest=()=>frames.length-1;
+
+function loadLeaflet(){
+  const add=(tag,props)=>new Promise((ok,no)=>{const e=Object.assign(document.createElement(tag),props,{crossOrigin:'anonymous',onload:ok,onerror:no});document.head.append(e)});
+  return Promise.all([
+    add('link',{rel:'stylesheet',integrity:'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=',href:LEAFLET+'.css'}),
+    add('script',{integrity:'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=',src:LEAFLET+'.js'})]);
 }
-const layer=cls=>{const d=document.createElement('div');d.className=cls;$('map').append(d);return d};
-const radarSrc=f=>(x,y)=>`${f.host}${f.path}/512/7/${x}/${y}/2/1_1.png`;
-function draw(){
+function radarLayer(f,pane='radar',Type=L.TileLayer){
+  const l=new Type(`${f.host}${f.path}/512/{z}/{x}/{y}/2/1_1.png`,{tileSize:512,zoomOffset:-1,maxNativeZoom:8,opacity:0,pane});
+  l.ready=false;l.on('loading',()=>{l.ready=false}).on('load',()=>{l.ready=true});
+  return l.addTo(map);
+}
+// Greys out everything further than km from the village, where the prediction does not reach.
+function veilShape(km){
+  const ring=[...Array(72)].map((_,i)=>{const t=i*Math.PI/36;return[LAT+km/111.2*Math.cos(t),LON+km/(111.2*Math.cos(LAT*Math.PI/180))*Math.sin(t)]});
+  return[[[-80,-179],[80,-179],[80,179],[-80,179]],ring];
+}
+function startMap(){
   $('map').replaceChildren();
-  tiles(layer('base'),8,256,(x,y)=>`https://tile.openstreetmap.org/8/${x}/${y}.png`);
-  frames.forEach((f,k)=>tiles(layer('rad f'+k),7,512,radarSrc(f)));
-  const newest=frames.at(-1),track=newest&&ahead2h&&ahead2h.time===newest.time?ahead2h.v.match:0;
+  map=L.map('map',{center:[LAT,LON],zoom:8,minZoom:5,maxZoom:12,maxBounds:[[34,-20],[64,30]],zoomControl:false,dragging:!coarsePointer,scrollWheelZoom:false});
+  L.control.zoom({position:'topright'}).addTo(map);
+  map.attributionControl.setPrefix(false).addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, radar <a href="https://www.rainviewer.com/">RainViewer</a>');
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+  for(const[p,z]of[['radar',300],['cloud',305],['next',310],['veil',320]]){const e=map.createPane(p);e.style.zIndex=z;e.style.pointerEvents='none'}
+  L.marker([LAT,LON],{icon:L.divIcon({className:'pin',iconSize:[18,18]}),interactive:false,keyboard:false}).addTo(map);
+  veil=L.polygon(veilShape(REACH),{pane:'veil',interactive:false,color:'#14232d',weight:2,fillColor:'#14232d',fillOpacity:.45});
+  map.on('zoomanim',e=>place(e.zoom)).on('zoomend',()=>place());
+  // Other times are fetched again when wanted, not on every move.
+  map.on('movestart',()=>{if(!timer)trim()});
+  build();if(mode==='days')buildDays();
+}
+// Drop every radar layer except the one on show.
+function trim(){
+  const keep=mode==='radar'?frames[+$('frame').value]?.path:null;
+  for(const[p,l]of drawn)if(p!==keep){l.remove();drawn.delete(p)}
+}
+const ensure=k=>{const f=frames[k];if(!drawn.has(f.path))drawn.set(f.path,radarLayer(f));return drawn.get(f.path)};
+const minutes=()=>frames.length?Math.max(0,(+$('frame').value-newest())*STEP):0;
+function place(z=map.getZoom()){
+  if(!next)return;
+  const[x,y]=slide(minutes(),z);map.getPane('next').style.transform=`translate(${x}px,${y}px)`;
+}
+// Called when the frames or the tracked path change.
+function build(){
+  const f=frames.at(-1),track=f&&ahead2h&&ahead2h.time===f.time?ahead2h.v.match:0;
   future=track?AHEAD/STEP:0;
-  if(future)tiles(layer('rad next'),7,512,radarSrc(newest),...slide(AHEAD));
-  $('frame').max=Math.max(0,frames.length-1+future);
-  $('path').textContent=!newest||!ahead2h?'':!track?'There’s no rain close enough to track at the moment.'
+  if(mode==='radar'){
+    const at=t=>local(new Date(t*1000)).slice(11);
+    $('frame').max=Math.max(0,newest()+future);
+    ticks(f?[[0,at(frames[0].time)],[newest(),'Latest'],...future?[[newest()+future,at(f.time+AHEAD*60)]]:[]]:[]);
+  }
+  if(mode==='radar')$('path').textContent=!f||!ahead2h?'':!track?'There’s no rain close enough to track at the moment.'
     :track<.5?'The rain nearby is thin or patchy, so its predicted path is a rough guess.':'';
-  layer('pin');layer('tag');show();
+  if(map){
+    for(const[p,l]of drawn)if(!frames.some(q=>q.path===p)){l.remove();drawn.delete(p)}
+    next?.remove();next=null;
+    if(future){
+      // Also load the tiles upwind that will slide into view.
+      const Slid=L.TileLayer.extend({_getTiledPixelBounds(c){
+        const b=L.TileLayer.prototype._getTiledPixelBounds.call(this,c),[x,y]=slide(AHEAD,this._tileZoom);
+        return L.bounds(b.min.subtract([Math.max(0,x),Math.max(0,y)]),b.max.subtract([Math.min(0,x),Math.min(0,y)]));
+      }});
+      next=radarLayer(f,'next',Slid);
+    }
+  }
+  show();
+}
+// Labels under the slider: [position, text].
+function ticks(a){
+  const max=Math.max(1,+$('frame').max);
+  $('ends').replaceChildren(...a.map(([k,t])=>{const e=document.createElement('span'),x=k/max;e.textContent=t;e.style.left=100*x+'%';e.style.transform=`translateX(${-100*x}%)`;return e}));
+}
+const hourName=t=>{const d=new Date(t*1000);return d.toLocaleDateString('en-GB',{timeZone:TZ,weekday:'short'})+' '+local(d).slice(11)};
+// How much of the rain in a predicted radar picture was right, on 465 archived ones: columns
+// are how well the rain could be tracked (match), rows are 30 and 60 minutes ahead.
+const TRACK=[.4,.6,.78,.9],RIGHT=[[.21,.56,.77,.87],[.18,.44,.71,.82]];
+function radarSure(match,min){
+  const m=Math.min(.9,Math.max(.4,match)),i=m<.6?0:m<.78?1:2,f=(m-TRACK[i])/(TRACK[i+1]-TRACK[i]);
+  const[a,b]=RIGHT.map(r=>r[i]+(r[i+1]-r[i])*f);
+  return a+(b-a)*Math.max(0,min-30)/30;
+}
+const level=c=>(c=Math.round(20*c)/20)>=.65?'high':c>=.45?'medium':'low';
+const rainRight=c=>`about ${Math.round(20*c)*5}% of the rain shown is likely to be right`;
+function sure(c,text){
+  // The bar keeps its place for measured rain, so the buttons don't jump while playing.
+  if(c===null){$('sure').className='';$('meter').style.width=0;$('suretext').textContent=text;return}
+  $('sure').className=level(c);$('meter').style.width=Math.round(100*c)+'%';$('suretext').textContent=`${level(c)[0].toUpperCase()+level(c).slice(1)} confidence: ${text[0].toLowerCase()+text.slice(1)}`;
+}
+// Open-Meteo counts every point as a request, so this is fetched at most once an hour.
+let fetching=null;
+const loadDays=()=>days&&Date.now()-days.at<36e5?Promise.resolve():fetching??=fetchDays().finally(()=>{fetching=null});
+async function fetchDays(){
+  const g=RAINMAP.points(LAT,LON),q=i=>g.p.map(x=>x[i].toFixed(3)).join();
+  const json=await get(`https://api.open-meteo.com/v1/forecast?latitude=${q(0)}&longitude=${q(1)}&models=${RAIN}&hourly=precipitation&forecast_hours=76&timeformat=unixtime`);
+  days=RAINMAP.build(json,RAIN);
+  try{localStorage.setItem(DAYKEY,JSON.stringify(days))}catch{}
+}
+// The hours still to come, up to 72.
+const coming=()=>{const s=days?days.time.findIndex(t=>t*1000>Date.now()):-1;return s<0?[]:days.time.slice(s,s+RAINMAP.HOURS).map((_,i)=>s+i)};
+function buildDays(){
+  if(mode!=='days'||!days)return;
+  const c=coming();$('frame').max=Math.max(0,c.length-1);
+  // Name each day at its midnight, leaving out any squashed against an end.
+  ticks(c.length?[[0,'Now'],...c.flatMap((i,k)=>k>10&&k<c.length-6&&local(new Date(days.time[i]*1000)).slice(11)==='00:00'?[[k,new Date(days.time[i]*1000+36e5).toLocaleDateString('en-GB',{timeZone:TZ,weekday:'short'})]]:[])]:[]);
+  if(map&&!cloud)cloud=L.svgOverlay(document.createElement('canvas'),RAINMAP.points(LAT,LON).bounds,{pane:'cloud'});
+  showDays();
+}
+function showDays(){
+  const i=coming()[+$('frame').value];
+  $('radar').classList.add('pred');
+  for(const l of drawn.values())l.setOpacity(0);
+  next?.setOpacity(0);
+  if(i===undefined){$('tag').textContent=days?'Forecast too old':'Loading…';sure(null,'');return}
+  const p=days.p[i],r=days.r[i],c=RAINMAP.confidence(p),here=p[RAINMAP.MID],name=hourName(days.time[i]);
+  $('tag').textContent=`${name} forecast`;$('frame').setAttribute('aria-valuetext',name);
+  sure(c?.c??null,c?.kind==='dry'?'Dry for 300 km around':c?.kind==='slight'?'Mostly dry, with a slight chance of rain in places':rainRight(c?.c));
+  $('path').textContent=!ok(here)?'':`At the village around ${name.slice(4)}: ${here<.05?'under 5%':`about ${Math.round(here*20)*5}%`} chance of rain.`;
+  if(!map)return;
+  RAINMAP.paint(cloud.getElement()??cloud._url,p,r);cloud.addTo(map);
+  veil.setLatLngs(veilShape(RAINMAP.REACH)).addTo(map);
+}
+let zoomedOut=false,noRadar=false;
+async function setMode(m){
+  if(m===mode)return;
+  stop();kept[mode]=mode==='radar'?+$('frame').value-newest():+$('frame').value;mode=m;
+  for(const b of['radar','days'])$('to-'+b).setAttribute('aria-pressed',b===m);
+  $('path').textContent='';
+  if(m==='radar'){
+    cloud?.remove();veil?.setLatLngs(veilShape(REACH));
+    $('frame').max=newest()+future;$('frame').value=Math.max(0,newest()+(kept.radar??0));build();return;
+  }
+  if(map&&!zoomedOut){zoomedOut=true;map.setZoom(Math.min(7,map.getZoom()))}
+  buildDays();$('frame').value=kept.days;showDays();
+  try{await loadDays();if(mode==='days'){buildDays();$('frame').value=kept.days;showDays()}}
+  catch{if(!days&&mode==='days')$('tag').textContent='Couldn’t load the forecast'}
 }
 function show(){
-  const k=+$('frame').value,n=frames.length,min=(k-n+1)*STEP,pred=min>0&&n>0;
-  document.querySelectorAll('.rad').forEach(e=>e.classList.toggle('on',pred?e.classList.contains('next'):e.classList.contains('f'+k)));
-  const next=document.querySelector('.next');
-  if(next){const[x,y]=slide(pred?min:0);next.style.transform=`translate(${x}px,${y}px)`;next.style.opacity=pred?.75-.35*min/AHEAD:''}
-  const t=n?local(new Date((pred?frames[n-1].time+min*60:frames[k].time)*1000)).slice(11):'';
-  $('when').textContent=t;$('map').classList.toggle('pred',pred);
-  const tag=document.querySelector('.tag');if(tag)tag.textContent=!n?'No radar':pred?`${t} predicted`:`${t} radar`;
-  $('frame').setAttribute('aria-valuetext',tag?.textContent??'');
+  if(mode==='days')return showDays();
+  const k=+$('frame').value,min=minutes(),pred=min>0,f=frames[pred?newest():k];
+  const t=f?local(new Date((f.time+min*60)*1000)).slice(11):'',text=!f?(noRadar?'No radar':''):pred?`${t} predicted`:`${t} radar`;
+  $('tag').textContent=text;$('frame').setAttribute('aria-valuetext',text);$('radar').classList.toggle('pred',pred);
+  const c=pred?radarSure(ahead2h.v.match,min):null;sure(c,pred?rainRight(c):f?'Measured by radar, not a prediction':'');
+  if(!map||!f)return;
+  if(!pred)ensure(k);
+  for(const[p,l]of drawn)l.setOpacity(!pred&&p===f.path?.75:0);
+  next?.setOpacity(pred?.8-.35*min/AHEAD:0);
+  map.getPane('next').classList.toggle('glide',!!timer&&min>STEP);place();
+  if(pred)veil.addTo(map);else veil.remove();
 }
 function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function play(){
+  if(!map)return;
+  if(mode==='days'){
+    const n=coming().length;if(!n)return;
+    $('play').textContent='Pause';
+    timer=setInterval(()=>{$('frame').value=(+$('frame').value+1)%n;showDays()},400);return;
+  }
+  if(!frames.length)return;
+  $('play').textContent='Pause';
+  frames.forEach((_,k)=>ensure(k));waited=0;
+  timer=setInterval(()=>{
+    const k=(+$('frame').value+1)%(frames.length+future),l=k>newest()?next:ensure(k);
+    if(!l.ready&&waited++<8)return; // give a slow connection time to fetch the picture
+    waited=0;$('frame').value=k;show();
+  },600);
+}
 async function radar(){
   try{
     const d=await get('https://api.rainviewer.com/public/weather-maps.json');
-    frames=d.radar.past.slice(-7).map(f=>({...f,host:d.host}));radarAt=Date.now();
-    stop();draw();$('frame').value=frames.length-1;show();
-    NOW.forecast(LAT,LON,d.host,d.radar.past).then(f=>{ahead2h=f;draw();if(last)render(last)}).catch(()=>{});
-  }catch{if(!frames.length)draw()}
+    const on=mode==='radar',back=on&&frames.length?+$('frame').value-newest():0,playing=on&&!!timer;if(on)stop();
+    frames=d.radar.past.map(f=>({...f,host:d.host}));radarAt=Date.now();
+    if(on){$('frame').max=newest()+future;$('frame').value=Math.max(0,newest()+back)}
+    build();
+    if(playing)play();
+    NOW.forecast(LAT,LON,d.host,d.radar.past).then(f=>{ahead2h=f;build();if(last)render(last)}).catch(()=>{});
+    noRadar=false;
+  }catch{noRadar=true;if(!frames.length)show()}
 }
 $('frame').oninput=()=>{stop();show()};
-$('play').onclick=()=>{
-  if(timer)return stop();
-  if(!frames.length)return;
-  $('play').textContent='Pause';
-  timer=setInterval(()=>{$('frame').value=(+$('frame').value+1)%(frames.length+future);show()},600);
-};
-let width=innerWidth;
-addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;draw()}});
+$('play').onclick=()=>timer?stop():play();
+$('home').onclick=()=>map?.setView([LAT,LON],mode==='days'?7:8);
+$('to-radar').onclick=()=>setMode('radar');
+$('to-days').onclick=()=>setMode('days');
+// Full screen is done in the page itself, because iPhones only allow the real thing for video.
+function full(on){
+  $('radar').classList.toggle('full',on);document.body.classList.toggle('locked',on);
+  $('full').textContent=on?'Close':'Full screen';
+  if(!map)return;
+  map.invalidateSize();
+  if(coarsePointer)map.dragging[on?'enable':'disable']();
+  map.scrollWheelZoom[on?'enable':'disable']();
+}
+const isFull=()=>$('radar').classList.contains('full');
+$('full').onclick=()=>{if(isFull())history.back();else{history.pushState({map:1},'');full(true)}};
+addEventListener('popstate',()=>{if(isFull())full(false)}); // the phone's Back button closes the map
+addEventListener('keydown',e=>{if(e.key==='Escape'&&isFull())history.back()});
+function refresh(){
+  if(document.hidden)return;
+  if(!last||Date.now()-last.at>6e5)load();
+  if(Date.now()-radarAt>3e5)radar();
+  if(mode==='days'&&!timer)loadDays().then(buildDays).catch(()=>{});
+}
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)return stop();
-  if(!last||Date.now()-last.at>6e5)load();else render(last);
-  if(Date.now()-radarAt>6e5)radar();
+  if(last)render(last);
+  refresh();
 });
+setInterval(refresh,6e4);
+loadLeaflet().then(startMap).catch(()=>{document.querySelector('.wait').textContent='The map couldn’t load. Check your connection, then reopen this page.'});
 try{last=JSON.parse(localStorage.getItem(KEY));if(last)render(last)}catch{last=null}
+try{days=JSON.parse(localStorage.getItem(DAYKEY))}catch{}
 load();radar();
 // Phones keep a home-screen app open for days, so look for a new version whenever it comes
 // back into view, and reload once when one has been installed.

@@ -69,13 +69,13 @@ const NOW=(()=>{
     const at=R=>share(g,HALF-v.y*min,HALF-v.x*min,R),a=at(4),b=at(12);
     if(a===null||b===null)return null;
     const h=min/60,f=[a,b,Math.sqrt(a),Math.sqrt(b)],x=[1,...f,h,...f.map(q=>q*h)];
-    return 1/(1+Math.exp(-x.reduce((s,q,i)=>s+q*B[i],0)));
+    return{p:1/(1+Math.exp(-x.reduce((s,q,i)=>s+q*B[i],0))),x};
   }
   // grids: the newest, then 10, 30 and 40 minutes older.
   function predict(grids){
     const c=grids.map(coarse),v=motion([[c[2],c[0]],[c[3],c[1]]])??{y:0,x:0,match:0};
     const steps=[];
-    for(let m=15;m<=120;m+=15){const p=chance(grids[0],v,m);if(p===null)break;steps.push([m,p])}
+    for(let m=15;m<=120;m+=15){const c=chance(grids[0],v,m);if(!c)break;steps.push([m,c.p,c.x])}
     return{wet:grids[0][HALF*N+HALF]>=WET,steps,v};
   }
   // Radar tiles at zoom 6, 512 px, unsmoothed: the exact colours are needed.
