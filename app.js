@@ -1,7 +1,7 @@
 'use strict';
 const LAT=45.573,LON=0.999,TZ='Europe/Paris';
 const MODELS=['meteofrance_seamless','ecmwf_ifs025','icon_seamless','gfs_seamless'];
-// Rain, cloud, drizzle and fog are judged from eight models; temperature and wind from the four above.
+// Rain, cloud, drizzle and fog are judged from eight models; temperature from the four above.
 const RAIN=[...MODELS,'ukmo_seamless','gem_seamless','knmi_seamless','dmi_seamless'];
 // Logistic weights for the chance of >=0.5 mm in a part of the day, fitted to two years of
 // these models' past forecasts against rain measured at Limoges (Dec 2024 - Dec 2026).
@@ -13,16 +13,14 @@ const WEIGHTS=[
   [-4.8029,.4583,3.2338,1.2712,1.0108,.3562,.3984],
   [-4.1046,1.5426,2.2421,.2522,-.3925,.4387,.7931]];
 const WET=.5;
-// The only models here whose weather codes can report fog. KNMI and DMI are close relatives, so
-// two votes only make fog possible; three make it likely.
-const FOGGY=['icon_seamless','gfs_seamless','ukmo_seamless','knmi_seamless','dmi_seamless'];
-const isFog=c=>c===45||c===48,isWet=c=>(c>=51&&c<=67)||(c>=80&&c<=82);
-// How many models have fog, or any trace of rain or drizzle, in at least one of the hours idx.
-const fogVotes=(h,idx)=>FOGGY.filter(m=>idx.some(i=>isFog(h['weather_code_'+m]?.[i]))).length;
-const wetVotes=(h,idx)=>RAIN.filter(m=>idx.some(i=>h['precipitation_'+m]?.[i]>=.03||isWet(h['weather_code_'+m]?.[i]))).length;
-const DAMP=3,fogWord=n=>n>=3?'Fog likely':n===2?'Fog possible':'';
+// How many of the models ms pass test f in at least one of the hours idx.
+const votes=(h,idx,f,ms=RAIN)=>ms.filter(m=>idx.some(i=>f(h['weather_code_'+m]?.[i],h['precipitation_'+m]?.[i]))).length;
+const fogVotes=(h,idx)=>votes(h,idx,isFog,FOGGY),wetVotes=(h,idx)=>votes(h,idx,(c,mm)=>mm>=TRACE||isWet(c)),snowVotes=(h,idx)=>votes(h,idx,isSnow);
+const fogWord=n=>n>=3?'Fog likely':n===2?'Fog possible':'';
 // Open-Meteo rain is the total for the hour ENDING at the timestamp.
-const PARTS=[['Morning',7,12],['Afternoon',13,18],['Evening',19,23]];
+// Name, first and last hour, and days after the one it is listed under. The night belongs to the
+// evening before it.
+const PARTS=[['Morning',7,12,0],['Afternoon',13,18,0],['Evening',19,23,0],['Overnight',0,6,1]];
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
 const local=(d=new Date())=>d.toLocaleString('sv-SE',{timeZone:TZ}).slice(0,16).replace(' ','T');
@@ -56,12 +54,12 @@ function cloudAt(h,i){
   return v.length?mean(v):null;
 }
 // The sky as the satellite sees it: sunshine reaching the ground over the last half hour, as a
-// share of what a clear sky would give (Haurwitz formula). Null at night, near sunrise and
-// sunset, or if the picture is over 75 minutes old.
-function skyNow(s,ms=Date.now()){
+// share of what a clear sky would give (Haurwitz formula). Null near sunrise and sunset, or
+// if the last daylight picture is more than `old` minutes old.
+function skyNow(s,old=75,ms=Date.now()){
   const q=s?.hourly,a=q?.time.flatMap((t,i)=>{
     const g=q.shortwave_radiation[i],top=q.terrestrial_radiation[i],age=ms/1000-t;
-    if(!ok(g)||!ok(top)||top<100||age<0||age>75*60)return[];
+    if(!ok(g)||!ok(top)||top<100||age<0||age>old*60)return[];
     const c=top/1361;return[[t,g/(1098*c*Math.exp(-.057/c))]];
   }).slice(-3)??[];
   if(!a.length)return null;
@@ -76,21 +74,21 @@ function part(h,idx,lead,around,evening,seen){
   const cur=totals(h,h.time[idx[0]],h.time[idx.at(-1)]);
   const p=chance(lead,cur,...around);
   if(p===null)return null;
-  const ms=MODELS.map(m=>{
-    const g=v=>idx.map(i=>h[v+'_'+m]?.[i]).filter(ok);
-    return{gust:g('wind_gusts_10m'),code:g('weather_code')};
-  });
   const pct=100*p;
-  const has=f=>ms.filter(m=>m.code.some(f)).length>=2;
-  // Start from the sky the satellite sees now and hand over to the models across six hours.
+  // Start from the sky the satellite sees now and hand over to the models across eight hours.
   const clouds=idx.map(i=>{
-    const c=cloudAt(h,i),w=seen?Math.max(0,1-hoursFrom(seen.t,h.time[i])/6):0;
+    const c=cloudAt(h,i),w=seen?Math.max(0,1-hoursFrom(seen.t,h.time[i])/8):0;
     return ok(c)?c*(1-w)+(w&&seen.cl*w):null;
   }).filter(ok),cl=clouds.length?mean(clouds):50,sky=skyWord(cl,evening);
   const foggy=idx.filter(i=>!sunnySoon(seen,h.time[i]));
-  const gusts=ms.filter(m=>m.gust.length).map(m=>Math.max(...m.gust));
-  return{pct,sky,cl,wet:cur.filter(v=>ok(v)&&v>=WET),gust:gusts.length?mean(gusts):0,
-    snow:has(c=>(c>=71&&c<=77)||c===85||c===86),thunder:has(c=>c>=95),fog:fogVotes(h,foggy),damp:pct<=25.5&&wetVotes(h,idx)>=DAMP};
+  const each=(v,ms,f)=>ms.map(m=>idx.map(i=>h[v+'_'+m]?.[i]).filter(ok)).filter(a=>a.length).map(a=>f(...a));
+  const gusts=each('wind_gusts_10m',RAIN,Math.max),cold=each('temperature_2m',MODELS,Math.min),temp=cold.length?mean(cold):9;
+  const fog=fogVotes(h,foggy),any=wetVotes(h,idx),snows=snowVotes(h,idx),damp=pct<=25.5&&any>=DAMP;
+  const snow=snows>=2,snowy=snow&&snows>=any/2,wet=damp||pct>25.5;
+  // Ice: models with freezing rain, or anything wet or thick fog at or below freezing.
+  const ice=votes(h,idx,isIce)>=2||(temp<=0&&((wet&&!snowy)||fog>=3));
+  return{pct,sky,cl,wet:cur.filter(v=>ok(v)&&v>=WET),gust:gusts.length?quant(gusts,.5):0,top:gusts.length?Math.max(...gusts):0,
+    snow,snowy,ice,thunder:votes(h,idx,c=>c>=95),fog,damp};
 }
 const kind=p=>p.pct<7.5?'d':p.pct<=25.5?'pd':p.pct<=60.5?'u':p.pct<=75.5?'l':'r';
 const WORD={d:'Dry',pd:'Probably dry',u:'Uncertain',l:'Rain likely',r:'Rain'};
@@ -112,31 +110,51 @@ function amount(w){
   const a=Math.max(1,Math.round(lo)),b=Math.round(hi);
   return a===b?`about ${a} mm`:`${a} to ${b} mm`;
 }
+// Wind worth a mention: the middle of the models, and the highest if it is well above that.
+const near5=v=>Math.round(v/5)*5,windy=p=>p.gust>=70||(p.gust>=50&&p.top>=90);
+function wind(p){
+  const up=p.top>=Math.max(65,p.gust+15);
+  if(p.gust>=50)return` Gusts near ${near5(p.gust)} km/h${up?`, possibly ${near5(p.top)}`:''}.`;
+  return up?` Most models have little wind, but one shows gusts of ${near5(p.top)} km/h.`:'';
+}
+const thunder=n=>['','Slight risk of thunder','Thunder possible'][n]??'Thunder likely';
 function partHtml(name,p,evening){
-  const k=kind(p),t=[];
-  t.push(p.pct<5?'Under 5% chance of rain':p.pct>95?'Over 95% chance of rain':`About ${Math.round(p.pct/5)*5}% chance of rain`);
-  if(p.wet.length&&p.pct>25)t.push(`${amount(p.wet)} if it comes`);
+  const k=kind(p),what=p.snowy?'snow':'rain',t=[],cap=x=>x[0].toUpperCase()+x.slice(1);
+  const of=`chance of ${p.damp?'anything heavier':what}`;
+  t.push(p.pct<5?`Under 5% ${of}`:p.pct>95?`Over 95% ${of}`:`About ${near5(p.pct)}% ${of}`);
+  if(p.wet.length&&p.pct>25&&!p.snowy)t.push(`${amount(p.wet)} if it comes`);
   let s=t.join(', ')+'.';
-  const sky=p.sky[0].toUpperCase()+p.sky.slice(1)+'. ',dry=k==='d'||k==='pd',fog=fogWord(p.fog);
-  if(p.damp)s=`${sky}Light drizzle could come and go, enough to get you damp. ${s.replace('chance of rain','chance of heavier rain')}`;
+  const sky=cap(p.sky)+'. ',dry=k==='d'||k==='pd',fog=fogWord(p.fog);
+  if(p.damp)s=`${sky}Light ${p.snowy?'snow':'drizzle'} could come and go${p.snowy?'':', enough to get you damp'}. ${s}`;
   else if(dry&&p.fog<3)s=sky+s;
-  if(p.snow)s+=' Could fall as snow.';
-  if(p.thunder)s+=' Thunder possible.';
+  if(p.snow&&!p.snowy)s+=' Could fall as snow.';
+  if(p.ice)s+=' Ice could form on roads and paths.';
+  if(p.thunder)s+=` ${thunder(p.thunder)}.`;
   if(fog&&(p.damp||!dry||p.fog<3))s+=` ${fog}.`;
-  if(p.gust>=50)s+=` Gusts near ${Math.round(p.gust/5)*5} km/h.`;
-  return`<div class="part ${k==='u'||p.damp?'u':k==='r'||k==='l'?'r':''}">${icon(p,evening)}<h3>${name}</h3><strong>${p.damp?'Drizzle possible':WORD[k]+(dry&&p.fog>=3?', fog likely':'')}</strong><p>${s}</p></div>`;
+  s+=wind(p);
+  const word=p.damp?`${p.snowy?'Light snow':'Drizzle'} possible`:p.snowy?WORD[k].replace('Rain','Snow'):WORD[k];
+  const extra=[p.ice&&'ice risk',p.thunder>=2&&thunder(p.thunder).toLowerCase(),windy(p)&&'very windy',dry&&!p.damp&&p.fog>=3&&'fog likely'].filter(Boolean);
+  return`<div class="part ${k==='u'||p.damp||(dry&&extra.length)?'u':k==='r'||k==='l'?'r':''}">${icon(p,evening)}<h3>${name}</h3><strong>${[word,...extra].join(', ')}</strong><p>${s}</p></div>`;
 }
 function summary(ps){
-  const ks=ps.map(x=>kind(x.p)),names=f=>ps.filter((_,i)=>f(ks[i])).map(x=>x.name.toLowerCase());
   const join=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
-  const wet=names(k=>k==='r'||k==='l'),un=names(k=>k==='u');
-  const which=f=>ps.filter(x=>f(x.p)).map(x=>x.name.toLowerCase()),damp=which(p=>p.damp),fog=which(p=>p.fog>=3);
-  const a=[];
-  if(!wet.length&&!un.length)a.push(damp.length?`No heavy rain expected, but there could be drizzle in the ${join(damp)}.`:ks.every(k=>k==='d')?'Dry all through.':'Should stay dry.');
-  else if(damp.length)a.push(`There could be drizzle in the ${join(damp)}.`);
-  if(fog.length)a.push(`Fog likely in the ${join(fog)}.`);
-  if(wet.length)a.push(wet.length===ps.length&&ps.length>1?'Expect rain on and off.':`Expect rain in the ${join(wet)}.`);
-  if(un.length)a.push(`The ${join(un)} could go either way, so check again nearer the time.`);
+  // When: 'in the morning and evening', 'overnight', 'in the evening and overnight'. Null if never.
+  const when=f=>{
+    const n=ps.filter(x=>f(x.p,kind(x.p))).map(x=>x.name),day=n.filter(x=>!/night/.test(x)).map(x=>x.toLowerCase());
+    if(!n.length)return null;
+    const words=[n[0]==='Rest of the night'&&'before 7 this morning',day.length&&`in the ${join(day)}`,n.includes('Overnight')&&'overnight'].filter(Boolean);
+    return words.length>2?words.slice(0,-1).join(', ')+', and '+words.at(-1):words.join(day.length>1?', and ':' and ');
+  };
+  const wetK=k=>k==='r'||k==='l',rain=when((p,k)=>wetK(k)&&!p.snowy),snow=when((p,k)=>wetK(k)&&p.snowy),un=when((p,k)=>k==='u');
+  const drizzle=when(p=>p.damp&&!p.snowy),flakes=when(p=>p.damp&&p.snowy),a=[];
+  if(!rain&&!snow&&!un)a.push(drizzle||flakes?'No heavy rain or snow expected.':ps.every(x=>kind(x.p)==='d')?'Dry all through.':'Should stay dry.');
+  if(rain)a.push(ps.length>1&&ps.every(x=>wetK(kind(x.p))&&!x.p.snowy)?'Expect rain on and off.':`Expect rain ${rain}.`);
+  if(snow)a.push(`Expect snow ${snow}.`);
+  if(un)a.push(`It could go either way ${un}, so check again nearer the time.`);
+  if(drizzle)a.push(`There could be drizzle ${drizzle}.`);
+  if(flakes)a.push(`There could be light snow ${flakes}.`);
+  const add=(t,f)=>{const w=when(f);if(w)a.push(`${t} ${w}.`)};
+  add('Ice risk',p=>p.ice);add('Thunder possible',p=>p.thunder>=2);add('Very windy',windy);add('Fog likely',p=>p.fog>=3);
   return a.join(' ');
 }
 function temps(h,from,to,fn){
@@ -174,7 +192,7 @@ function radarLine(fc,ms=Date.now()){
     return{text:hit[0]<=60?`Rain likely in about ${m} minutes, around ${clock(hit[0])}.`:'Rain likely to arrive in one to two hours.'};
   }
   if(s.some(x=>x[0]<=60&&x[1]>=.2))return{text:'Rain nearby. It could reach you in the next hour.'};
-  return{clear:true,text:'No rain heading your way in the next hour.'};
+  return{clear:true,text:fc.faint?'Faint echoes on the radar over the village could be drizzle.':'No rain on the radar for the next hour.'};
 }
 
 // Sunrise and sunset on date d, from whichever model has them.
@@ -185,18 +203,21 @@ function sunTimes(day,d){
 }
 
 function render(data,now=local()){
-  const h=data.f.hourly,today=now.slice(0,10),seen=skyNow(data.s);let html='',first=null;
+  const h=data.f.hourly,today=now.slice(0,10),seen=skyNow(data.s),steer=skyNow(data.s,480);let html='',first=null;
   for(let ahead=0;ahead<4;ahead++){
     const d=addDay(today,ahead),ps=[];
-    for(const[name,a,b]of PARTS){
-      const idx=h.time.flatMap((t,i)=>t>now&&t>=`${d}T${pad(a)}:00`&&t<=`${d}T${pad(b)}:00`?[i]:[]);
+    // Before 7 in the morning, today starts with what is left of the night.
+    const parts=ahead?PARTS:[['Rest of the night',0,6,0],...PARTS];
+    for(const[name,a,b,late]of parts){
+      const on=addDay(d,late),at=(x,n=0)=>`${addDay(on,n)}T${pad(x)}:00`,idx=h.time.flatMap((t,i)=>t>now&&t>=at(a)&&t<=at(b)?[i]:[]);
       if(!idx.length)continue;
-      const lead=ahead||(a-1-now.slice(11,13)<=3?0:1),at=(x,n=0)=>`${addDay(d,n)}T${pad(x)}:00`;
+      const lead=ahead||(a+24*late-1-now.slice(11,13)<=3?0:1);
       const around=name==='Morning'?[totals(h,at(0),at(6)),totals(h,at(13),at(18))]
         :name==='Afternoon'?[totals(h,at(7),at(12)),totals(h,at(19),at(23))]
-        :[totals(h,at(13),at(18)),totals(h,at(0,1),at(6,1))];
-      const p=part(h,idx,lead,around,name==='Evening',seen);
-      if(p)ps.push({name,p});
+        :name==='Evening'?[totals(h,at(13),at(18)),totals(h,at(0,1),at(6,1))]
+        :[totals(h,at(19,-1),at(23,-1)),totals(h,at(7),at(12))];
+      const p=part(h,idx,lead,around,a>=19||b<=6,steer);
+      if(p)ps.push({name,p,dark:a>=19||b<=6});
     }
     if(!ps.length)continue;
     first??=ps[0].p;
@@ -204,16 +225,15 @@ function render(data,now=local()){
     const date=new Date(d+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'long',timeZone:'UTC'});
     const hi=ahead===0&&now.slice(11)>='17:00'?null:temps(h,`${d}T07:00`,`${d}T19:00`,Math.max);
     const lo=temps(h,`${d}T19:00`,`${addDay(d,1)}T09:00`,Math.min);
-    const night=h.time.flatMap((t,i)=>t>now&&t>=`${addDay(d,1)}T00:00`&&t<=`${addDay(d,1)}T08:00`?[i]:[]),mist=fogWord(fogVotes(h,night));
     const sun=ahead?sunTimes(data.f.daily,d):null; // today's is at the top of the page
     const line=[hi&&`High ${deg(hi)}`,lo&&`overnight low ${deg(lo)}`].filter(Boolean).join(', ');
-    html+=`<article><h2>${title}, ${date}</h2><p class="temps">${line[0].toUpperCase()+line.slice(1)}${lo&&(lo.v<=2||lo.lo<=0)?'. Frost possible':''}${mist?`. ${mist} overnight`:''}</p>${sun?`<p class="sunline">Sunrise ${sun.up.slice(11)}, sunset ${sun.down.slice(11)}</p>`:''}<p class="sum">${summary(ps)}</p><div class="parts">${ps.map(x=>partHtml(x.name,x.p,x.name==='Evening')).join('')}</div></article>`;
+    html+=`<article><h2>${title}, ${date}</h2><p class="temps">${line[0].toUpperCase()+line.slice(1)}${lo&&(lo.v<=2||lo.lo<=0)?'. Frost possible':''}</p>${sun?`<p class="sunline">Sunrise ${sun.up.slice(11)}, sunset ${sun.down.slice(11)}</p>`:''}<p class="sum">${summary(ps)}</p><div class="parts">${ps.map(x=>partHtml(x.name,x.p,x.dark)).join('')}</div></article>`;
   }
   $('days').innerHTML=html||'<p>There isn’t enough forecast data to show right now. Check your connection, then try again later.</p>';
 
   const age=(Date.now()-data.at)/36e5,n=data.n,q=n?.minutely_15;
   $('now').className='';
-  $('now').textContent=age<1&&ok(n?.current?.temperature_2m)?Math.round(n.current.temperature_2m)+'° now':'Forecast';
+  $('now').textContent=age<1&&ok(n?.current?.temperature_2m)?`About ${Math.round(n.current.temperature_2m)}°`:'Forecast';
   let soon='',later='',raining=false;
   if(q&&age<1){
     const s=q.time.map((t,i)=>[t,q.precipitation[i]]).filter(x=>x[0]>now&&ok(x[1])).slice(0,12);
@@ -227,7 +247,11 @@ function render(data,now=local()){
   if(rl){soon=rl.text+(rl.clear&&later?' '+later:'');raining=!!rl.raining}
   // Drizzle is too light and too low for the radar to see, and fog never shows on it.
   const near=h.time.flatMap((t,i)=>t>now&&hoursFrom(now,t)<=3?[i]:[]);
-  if(!raining&&(rl?rl.clear&&!later:!soon||/^No rain/.test(soon))&&wetVotes(h,near)>=DAMP)soon=(rl?'No rain on the radar, but drizzle':'Drizzle')+' is possible in the next few hours.';
+  if(!raining&&(rl?rl.clear&&!later:!soon||/^No rain/.test(soon))&&wetVotes(h,near)>=DAMP){
+    const sums=near.length?totals(h,h.time[near[0]],h.time[near.at(-1)]).filter(ok):[],real=sums.length?share(sums,v=>v>=WET):0;
+    const snowy=snowVotes(h,near)>=wetVotes(h,near)/2,w=real>=.5?`${snowy?'snow':'rain'} is likely`:real>=.25?`${snowy?'snow':'rain'} is possible`:`${snowy?'light snow':'drizzle'} is possible`;
+    soon=`${rl?(ahead2h.faint?'Only faint echoes on the radar':'No rain on the radar')+', but '+w:w[0].toUpperCase()+w.slice(1)} in the next few hours.`;
+  }
   const haze=fogWord(fogVotes(h,near.filter(i=>!sunnySoon(seen,h.time[i]))));
   if(haze)soon+=`${soon?' ':''}${haze} in the next few hours.`;
   if(seen&&!raining){const w=skyWord(seen.cl);soon=`${w[0].toUpperCase()+w.slice(1)} at the moment. ${soon}`.trim()}
@@ -239,7 +263,7 @@ function render(data,now=local()){
   $('stamp').textContent=age>3?`Old forecast from ${at}. Check your connection.`:`Updated ${at}`;
 }
 
-const KEY='frugie-weather-3',DAYKEY='frugie-map-2';
+const KEY='frugie-weather-4',DAYKEY='frugie-map-3';
 let last=null,busy=false;
 async function get(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(t)}}
 async function load(){
@@ -247,8 +271,8 @@ async function load(){
   const day=local().slice(0,10),base=`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&timezone=${encodeURIComponent(TZ)}`;
   try{
     const[f,r,n,s]=await Promise.all([
-      get(`${base}&models=${MODELS}&hourly=temperature_2m,wind_gusts_10m&daily=sunrise,sunset&forecast_days=5`),
-      get(`${base}&models=${RAIN}&hourly=precipitation,weather_code,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high&forecast_days=5`),
+      get(`${base}&models=${MODELS}&hourly=temperature_2m&daily=sunrise,sunset&forecast_days=5`),
+      get(`${base}&models=${RAIN}&hourly=precipitation,weather_code,wind_gusts_10m,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high&forecast_days=5`),
       get(`${base}&models=meteofrance_arome_france_hd&current=temperature_2m&minutely_15=precipitation&forecast_minutely_15=16`).catch(()=>null),
       get(`https://satellite-api.open-meteo.com/v1/archive?latitude=${LAT}&longitude=${LON}&timezone=${encodeURIComponent(TZ)}&models=satellite_radiation_seamless&hourly=shortwave_radiation,terrestrial_radiation&temporal_resolution=native&timeformat=unixtime&start_date=${day}&end_date=${day}`).catch(()=>null)]);
     if(f.hourly.time[0]!==r.hourly.time[0])throw Error('forecasts cover different days');
@@ -378,25 +402,53 @@ let fetching=null;
 const loadDays=()=>days&&Date.now()-days.at<36e5?Promise.resolve():fetching??=fetchDays().finally(()=>{fetching=null});
 async function fetchDays(){
   const g=RAINMAP.points(LAT,LON),q=i=>g.p.map(x=>x[i].toFixed(3)).join();
-  const json=await get(`https://api.open-meteo.com/v1/forecast?latitude=${q(0)}&longitude=${q(1)}&models=${RAIN}&hourly=precipitation&forecast_hours=76&timeformat=unixtime`);
-  days=RAINMAP.build(json,RAIN);
+  const ask=v=>get(`https://api.open-meteo.com/v1/forecast?latitude=${q(0)}&longitude=${q(1)}&models=${RAIN}&hourly=${v}&forecast_hours=76&timeformat=unixtime`);
+  // Without the weather codes the map still has rain and most drizzle, just no fog.
+  const[json,codes]=await Promise.all([ask('precipitation'),ask('weather_code').catch(()=>null)]);
+  days=RAINMAP.build(json,codes,RAIN);
   try{localStorage.setItem(DAYKEY,JSON.stringify(days))}catch{}
 }
-// A model hour: rain chances and amounts on a grid.
+// The village at the models' hour i, in words.
+function village(i,rain=true){
+  const m=RAINMAP.MID,p=days.p[i][m],w=days.w[i][m],fog=fogWord(days.f?.[i][m]??0),damp=w>=DAMP&&p<.255,a=[];
+  if(damp)a.push(`${2*days.s[i][m]>=w?'light snow':'drizzle'} possible (${w} of 8 models show some)`);
+  if(rain)a.push(`${p<.05?'under 5%':`about ${Math.round(p*20)*5}%`} chance of ${damp?'anything heavier':'rain'}`);
+  if(fog)a.push(fog.toLowerCase());
+  return a.join(', ');
+}
+const hourOf=i=>({p:days.p[i],w:days.w[i],s:days.s[i],f:days.f?.[i]});
+const extras=c=>[c.damp&&(c.snow?'light snow':'drizzle'),c.fog&&'fog'].filter(Boolean).join(' and ');
+function drawModels(i,rain){
+  if(map){RAINMAP.paint(cloud.getElement()??cloud._url,rain?days.p[i]:null,days.r[i],days.w[i],days.f?.[i]);cloud.addTo(map)}
+}
+// A model hour: rain chances and amounts on a grid, with drizzle and fog.
 function showHour({t,i}){
-  const p=days.p[i],c=RAINMAP.confidence(p),here=p[RAINMAP.MID],name=hourName(t);
-  sure(c?.c??null,!c?'':c.kind==='dry'?'Dry for 300 km around':c.kind==='slight'?'Mostly dry, with a slight chance of rain in places':rainRight(c.c));
-  $('path').textContent=!ok(here)?'':`At the village around ${name.slice(4)}: ${here<.05?'under 5%':`about ${Math.round(here*20)*5}%`} chance of rain.`;
-  if(map){RAINMAP.paint(cloud.getElement()??cloud._url,p,days.r[i]);cloud.addTo(map)}
+  const c=RAINMAP.confidence(hourOf(i),(t-Date.now()/1000)/3600),name=hourName(t),x=c&&extras(c);
+  sure(c?.c??null,!c?'':c.kind==='rain'?rainRight(c.c)+(x?`. Also ${x} in places`:'')
+    :x?`${x[0].toUpperCase()+x.slice(1)} possible in places, with ${c.kind==='dry'?'little or no':'a slight chance of'} rain`
+    :c.kind==='dry'?`Dry, with no sign of drizzle${days.f?' or fog':''}`:'Mostly dry, with a slight chance of rain in places');
+  $('path').textContent=ok(days.p[i][RAINMAP.MID])?`At the village around ${name.slice(4)}: ${village(i)}.`:'';
+  drawModels(i,true);
   return`${name} forecast`;
+}
+// The models' hour nearest to t, for drizzle and fog on the newest radar and the hour after it.
+// -1 if they have neither anywhere on the map.
+function hazeAt(t){
+  const i=days?days.time.findIndex(x=>Math.abs(x-t)<=1800):-1;
+  if(i<0||!ok(days.p[i][RAINMAP.MID]))return-1;
+  const c=RAINMAP.confidence(hourOf(i));
+  return c?.damp||c?.fog?i:-1;
 }
 // A radar picture, measured or slid ahead.
 function showRadar({t,min}){
   const m=tracked(),c=min?radarSure(m,min):null,time=local(new Date(t*1000)).slice(11);
-  sure(c,min?rainRight(c):'Measured by radar, not a prediction');
-  $('path').textContent=noDays&&!days?'The 3-day forecast couldn’t load. It will try again in a minute.'
+  const i=min||t===frames.at(-1)?.time?hazeAt(t):-1,here=i<0?'':village(i,false);
+  sure(c,min?rainRight(c):i<0?'Measured by radar, which can miss drizzle and never shows fog':'Rain is measured by radar. Drizzle and fog are predicted, because radar misses them');
+  if(i<0)cloud?.remove();else drawModels(i,false);
+  const track=noDays&&!days?'The 3-day forecast couldn’t load. It will try again in a minute.'
     :!ahead2h?'':!m?'There’s no rain close enough to track at the moment.'
     :m<.5?'The rain nearby is thin or patchy, so its predicted path is a rough guess.':'';
+  $('path').textContent=[here&&`At the village: ${here}.`,track].filter(Boolean).join(' ');
   return`${time} ${min?'predicted':'radar'}`;
 }
 let circle=0;
@@ -410,7 +462,6 @@ function show(){
   for(const l of drawn.values())l.setOpacity(l===past?.75:0);
   next?.setOpacity(s?.min?.8-.35*s.min/AHEAD:0);
   map.getPane('next').classList.toggle('glide',!!timer&&s?.min>STEP);place();
-  if(!hour)cloud.remove();
   if(!pred)return veil.remove();
   const km=hour?RAINMAP.REACH:REACH;
   if(km!==circle){circle=km;veil.setLatLngs(veilShape(km))}

@@ -76,7 +76,10 @@ const NOW=(()=>{
     const c=grids.map(coarse),v=motion([[c[2],c[0]],[c[3],c[1]]])??{y:0,x:0,match:0};
     const steps=[];
     for(let m=15;m<=120;m+=15){const c=chance(grids[0],v,m);if(!c)break;steps.push([m,c.p,c.x])}
-    return{wet:grids[0][HALF*N+HALF]>=WET,steps,v};
+    // Echoes too weak to count as rain can still be drizzle: the average within 6 km.
+    let faint=0,n=0;
+    for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)if(y*y+x*x<=9){faint+=grids[0][(HALF+y)*N+HALF+x];n++}
+    return{wet:grids[0][HALF*N+HALF]>=WET,faint:faint/n>=.05,steps,v};
   }
   // Radar tiles at zoom 6, 512 px, unsmoothed: the exact colours are needed.
   async function fetchGrid(lat,lon,host,path){
