@@ -28,6 +28,7 @@
     <h1>Saint-Pierre-de-Frugie</h1>
     <p id="now">Loading the forecast…</p>
     <p id="soon"></p>
+    <div id="next"></div>
     <p id="sun"></p>
     <p id="stamp" role="status"></p>
   </div>
@@ -61,10 +62,11 @@
     <h2>How this works</h2>
     <p>Rain is judged by blending eight weather models from across Europe and North America. When they agree, you can rely on the forecast. When they don’t, this page says so.</p>
     <p>The blend was tuned on two years of those models’ forecasts, checked against rain measured at Limoges airport, about 35 km away. “Rain” means at least half a millimetre during that part of the day.</p>
-    <p>Drizzle often adds up to less than that, so it gets its own warning when at least three of the eight models show a trace of rain. Fog is called possible when two of the five models that can predict it agree, and likely when three do. The drizzle, fog, ice, thunder and wind warnings haven’t been checked against past weather yet.</p>
+    <p>Dry, drizzle, rain and snow add up to 100%, because only one of them is the main story. Fog, ice, thunder and strong wind (gusts of 70 km/h or more) can come with any of those, so they have their own percentages. Anything under 5% is left out.</p>
+    <p>The rain percentage comes from that tuning. The others come from how many of the models agree, marked down because models often make the same mistake together. They haven’t been checked against past weather yet, so treat them as a guide.</p>
     <p>By day, the sky right now comes from a satellite measurement of the sunshine reaching the ground. It also steers the next eight hours, because the models often miss when low cloud clears. The temperature at the top is an estimate from a weather model, not a thermometer reading.</p>
     <p>The “rain likely in about 40 minutes” line comes from the radar. Tested on rainy days in 2025, about four in five of its next-hour rain warnings were right, but showers that form overhead can still catch it out.</p>
-    <p>The confidence bar on the map says how much of the rain shown is likely to be right. It was checked against a year of measurements at five weather stations. On average it falls from about 55% for the next few hours to under 40% by the third day, because the exact hour of a shower is hard to predict. When there’s no rain to show, the bar says how many of the models back the drizzle or fog on the map, or a dry map if there is neither. That part is a rule of thumb, so it never goes above 85%.</p>
+    <p>The confidence bar on the map says how much of the rain shown is likely to be right. It was checked against a year of measurements at five weather stations. On average it falls from about 55% for the next few hours to under 40% by the third day, because the exact hour of a shower is hard to predict. When there’s no rain to show, the bar gives the average chance of the drizzle or fog on the map, or says how far the models back a dry map if there is neither. That part is a rule of thumb, so it never goes above 85%.</p>
     <p class="fine">Forecast data by <a href="https://open-meteo.com/">Open-Meteo</a>. For official storm and flood warnings, see <a href="https://vigilance.meteofrance.fr/">Météo-France Vigilance</a>.</p>
   </section>
 </main>

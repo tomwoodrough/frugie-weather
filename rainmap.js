@@ -7,6 +7,13 @@ const FOGGY=['icon_seamless','gfs_seamless','ukmo_seamless','knmi_seamless','dmi
 const TRACE=.03,DAMP=3; // mm in an hour that counts as a trace, and models needed to warn of drizzle
 const isFog=c=>c===45||c===48,isSnow=c=>(c>=71&&c<=77)||c===85||c===86,isIce=c=>c===56||c===57||c===66||c===67;
 const isWet=c=>(c>=51&&c<=67)||(c>=80&&c<=82)||isSnow(c);
+// Which models can report thunder. The others never do.
+const THUNDERY=['meteofrance_seamless','ecmwf_ifs025','icon_seamless','gfs_seamless','dmi_seamless'];
+// A chance from n of `of` models agreeing, `lead` days ahead. The plain share would be too sure of
+// itself, since models share their mistakes, so it is pulled towards how often such weather
+// comes at all (base), and further for later days. A rule of thumb: not fitted to measurements.
+const lean=(of,trust,base)=>(n,lead=0)=>{const t=trust*(1-.12*Math.min(3,lead));return(t*n/of+1.5*base)/(t+1.5)};
+const ODDS={damp:lean(8,4,.08),fog:lean(FOGGY.length,3,.08),thunder:lean(THUNDERY.length,3,.02),ice:lean(8,4,.01),wind:lean(8,4,.02)};
 const RAINMAP=(()=>{
   const N=13,REACH=300,HOURS=72;             // 13 x 13 points, 300 km each way
   const rad=Math.PI/180,merc=la=>Math.log(Math.tan(Math.PI/4+la*rad/2)),back=y=>(2*Math.atan(Math.exp(y))-Math.PI/2)/rad;
@@ -55,8 +62,8 @@ const RAINMAP=(()=>{
     return{at,time,p,r,w,s,f:codes?f:null};
   }
   // Of the rain drawn at this hour, how much is likely to be right (0 to 1)? Where hardly any
-  // is drawn (kind 'dry' or 'slight'), what share of the models back the drizzle and fog drawn,
-  // or, with neither, back a dry map. That part is a rule of thumb, not fitted to measurements,
+  // is drawn (kind 'dry' or 'slight'), the chance of the drizzle and fog drawn, or, with
+  // neither, how far the models back a dry map. That part is a rule of thumb, not fitted to measurements,
   // so it is held to 85%, and lower for later days: all the models can miss drizzle and fog.
   // Null without data. Only counts points inside the circle, the part that is drawn.
   const H=(N-1)/2;
@@ -69,7 +76,7 @@ const RAINMAP=(()=>{
     const wet=ks.filter(k=>w[k]>=DAMP&&p[k]<.25),murk=f?ks.filter(k=>f[k]>=2):[],damp=wet.length>0,fog=murk.length>0;
     const snow=damp&&wet.reduce((t,k)=>t+2*s[k]-w[k],0)>=0;
     if(max>=.3&&right>=.2)return{kind:'rain',c:right,damp,fog,snow};
-    const c=damp||fog?mean([...wet.map(k=>w[k]/8),...murk.map(k=>f[k]/FOGGY.length)])
+    const c=damp||fog?mean([...wet.map(k=>ODDS.damp(w[k],hoursAhead/24)),...murk.map(k=>ODDS.fog(f[k],hoursAhead/24))])
       :mean(ks.map(k=>Math.min(1-p[k],1-w[k]/8,f?1-f[k]/FOGGY.length:1)));
     return{kind:max<.15?'dry':'slight',damp,fog,snow,c:Math.min(c,.85-.05*Math.min(3,hoursAhead/24))};
   }
@@ -84,7 +91,7 @@ const RAINMAP=(()=>{
   const cubic=t=>[-.5*t**3+t*t-.5*t,1.5*t**3-2.5*t*t+1,-1.5*t**3+2*t*t+.5*t,.5*t**3-.5*t*t];
   // Fainter means less likely. Fades out at the edge of the 300 km circle. Drizzle (from w) is
   // drawn where it is the likelier of the two, and fog (from f) as stripes over the top. p may be null: no rain.
-  const FOG=[88,70,140],DRIZZLE=[150,118,40];
+  const FOG=[158,58,120],DRIZZLE=[150,118,40];
   function paint(canvas,p,r,w,f){
     const S=canvas.width=canvas.height=196,ctx=canvas.getContext('2d'),im=ctx.createImageData(S,S),c=v=>Math.min(N-1,Math.max(0,v));
     const lr=p?r.map(Math.log1p):null,ax=[...Array(S)].map((_,i)=>{const u=i/(S-1)*(N-1),b=Math.min(N-2,Math.floor(u));return[b,cubic(u-b)]});
